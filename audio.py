@@ -42,7 +42,18 @@ def audio_arguments(tracks, root, duration):
         length = min(track.get("duration", duration), duration-start)
         offset = track.get("offset", 0)
         label = f"a{i}"
-        filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={offset}:duration={length},asetpts=PTS-STARTPTS,volume={track.get('volume',1)},adelay={round(start*48000)}S:all=1,apad,atrim=duration={duration}[{label}]")
+        # Construct leading silence explicitly, then concatenate decoded samples.
+        # Avoid adelay timestamp behavior across FFmpeg versions.
+        delay = round(start * 48000)
+        total = round(duration * 48000)
+        first = round(offset * 48000)
+        count = min(round(length * 48000), total-delay)
+        filters.append(f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start_sample={first}:end_sample={first+count},asetpts=N/SR/TB,volume={track.get('volume',1)},apad=whole_len={count},atrim=end_sample={count}[clip{i}]")
+        if delay:
+            filters.append(f"anullsrc=r=48000:cl=stereo,aformat=sample_fmts=fltp,atrim=end_sample={delay},asetpts=N/SR/TB[lead{i}]")
+            filters.append(f"[lead{i}][clip{i}]concat=n=2:v=0:a=1,asetpts=N/SR/TB,apad=whole_len={total},atrim=end_sample={total}[{label}]")
+        else:
+            filters.append(f"[clip{i}]apad=whole_len={total},atrim=end_sample={total},asetpts=N/SR/TB[{label}]")
         labels.append(f"[{label}]")
     filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95:latency=1,atrim=duration={duration}[mix]")
     return inputs, ["-filter_complex",";".join(filters),"-map","0:v:0","-map","[mix]","-c:a","aac","-b:a","192k"]
