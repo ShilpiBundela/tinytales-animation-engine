@@ -27,7 +27,11 @@ def audio_arguments(tracks, root, duration):
     validate_audio(tracks, duration)
     if not tracks:
         return [], ["-an"]
-    inputs, filters, labels = [], [], []
+    inputs = []
+    # Anchor amix to a continuous scene clock; delayed file inputs can
+    # otherwise be consumed out of timeline order by the mixer.
+    filters = [f'anullsrc=r=48000:cl=stereo,atrim=duration={duration}[clock]']
+    labels = ['[clock]']
     root = Path(root).resolve()
     for i, track in enumerate(tracks, 1):
         path = (root / track["path"]).resolve()
@@ -40,5 +44,5 @@ def audio_arguments(tracks, root, duration):
         label = f"a{i}"
         filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={offset}:duration={length},asetpts=PTS-STARTPTS,volume={track.get('volume',1)},adelay={round(start*48000)}S:all=1,apad,atrim=duration={duration}[{label}]")
         labels.append(f"[{label}]")
-    filters.append("".join(labels)+f"amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95:latency=1,atrim=duration={duration}[mix]")
+    filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95:latency=1,atrim=duration={duration}[mix]")
     return inputs, ["-filter_complex",";".join(filters),"-map","0:v:0","-map","[mix]","-c:a","aac","-b:a","192k"]
