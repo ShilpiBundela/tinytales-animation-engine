@@ -2,7 +2,7 @@
 
 A configuration-driven multimedia rendering prototype using Python, Pillow and FFmpeg. The goal is a reusable, cost-aware production pipeline combining deterministic animation with optional AI-assisted workflows.
 
-## Current capabilities (v0.2)
+## Current capabilities (v0.3)
 - Scene validation with bounded dimensions, duration and layer coordinates
 - Generic transparent character movement demo
 - Unit tests and GitHub Actions video smoke test
@@ -30,6 +30,11 @@ Edit scene.json to set background, duration (seconds), width, height, fps and zo
 
 ## Testing
 Run `python -m unittest discover -s tests -v`. CI also renders the generic demo and verifies its encoded video properties. The sprite translates across the scene; it does not yet have articulated walking motion.
+
+## Motion primitives
+Optional layer motion supports period (seconds), bounce (fraction of frame height), breathing (fractional uniform scale), rotation (degrees), blink_interval and blink_duration (seconds). Supply blink_image for an alternate sprite. Independent prepared layers can rotate, but articulated limb pivots and skeletal rigs are not implemented.
+
+See CONTRIBUTING.md for the CI-gated release workflow.
 
 ## Roadmap
 - Reusable character poses and animation primitives
