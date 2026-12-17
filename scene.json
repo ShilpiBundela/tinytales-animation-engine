@@ -1,0 +1,9 @@
+{
+  "background": "assets/demo.png",
+  "duration": 8,
+  "width": 1280,
+  "height": 720,
+  "fps": 24,
+  "zoom": 1.06,
+  "layers": []
+}
