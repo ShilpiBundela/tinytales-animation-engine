@@ -2,14 +2,14 @@
 
 A configuration-driven multimedia rendering prototype using Python, Pillow and FFmpeg. The goal is a reusable, cost-aware production pipeline combining deterministic animation with optional AI-assisted workflows.
 
-## Current capabilities (v0.3)
+## Current capabilities (v0.4)
 - Scene validation with bounded dimensions, duration and layer coordinates
 - Generic transparent character movement demo
 - Unit tests and GitHub Actions video smoke test
 - JSON scene configuration
 - Smooth camera zoom and aspect-ratio-preserving background composition
 - Optional transparent sprite layers with interpolated positions
-- Local silent H.264 MP4 rendering without API keys or AI credits
+- Local H.264 MP4 rendering with optional AAC audio without API keys or AI credits
 
 ## Quick start (macOS)
 Requires Python 3 and FFmpeg. With Homebrew:
@@ -28,6 +28,9 @@ The demo is generated from generic geometric shapes. Production artwork is not d
 ## Scene configuration
 Edit scene.json to set background, duration (seconds), width, height, fps and zoom. Optional layers have image (repository-relative path), x and y (normalized bottom-center position), height (fraction of frame height), and optional end_x/end_y for movement.
 
+## Audio timeline
+Optional `audio` list entries specify `kind` (narration, dialogue or music), repository-relative `path`, `start` in scene seconds, `volume` (linear gain, 0–2), optional source `offset` and optional clip `duration` in seconds. Tracks mix concurrently, are padded or trimmed to the rendered frame duration, and use a peak limiter. Example: `{"kind":"narration","path":"assets/voice.wav","start":0.5,"volume":0.8}`. Supply local prerecorded assets; no speech synthesis, automatic ducking or lip sync yet. Omit audio for silent output.
+
 ## Testing
 Run `python -m unittest discover -s tests -v`. CI also renders the generic demo and verifies its encoded video properties. The sprite translates across the scene; it does not yet have articulated walking motion.
 
@@ -38,12 +41,11 @@ See CONTRIBUTING.md for the CI-gated release workflow.
 
 ## Roadmap
 - Reusable character poses and animation primitives
-- Narration, dialogue and audio mixing
 - Workflow orchestration, checkpointing and retries
 - Optional AI provider adapters, cost tracking and quality evaluation
 - Human approval checkpoints and visual scene editor
 
-These roadmap items are planned, not implemented. Current rendering is 2D compositing, not articulated 3D animation. No audio support yet.
+These roadmap items are planned, not implemented. Current rendering is 2D compositing, not articulated 3D animation.
 
 ## Asset privacy
 Keep proprietary artwork, scripts, generated videos and credentials outside the public repository. Local assets and output directories are ignored by Git.

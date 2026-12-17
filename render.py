@@ -1,6 +1,7 @@
 import argparse, json, shutil, subprocess
 from scene_validation import validate_scene
 from motion import pose, blinking
+from audio import audio_arguments
 from pathlib import Path
 from PIL import Image
 
@@ -28,7 +29,8 @@ def render(config, output):
             alternate = Image.open(ROOT/layer["blink_image"]).convert("RGBA").resize(sprite.size,Image.Resampling.LANCZOS)
         layers.append((layer,sprite,alternate))
     output.parent.mkdir(parents=True,exist_ok=True)
-    cmd=['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(fps),'-i','-','-an','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',str(output)]
+    inputs, audio_options = audio_arguments(config.get('audio', []), ROOT, frames/fps)
+    cmd=['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(fps),'-i','-'] + inputs + audio_options + ['-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',str(output)]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
         for i in range(frames):
             t=i/(frames-1); ease=t*t*(3-2*t)

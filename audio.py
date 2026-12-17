@@ -1,0 +1,44 @@
+"""Local, deterministic audio timeline and FFmpeg mixing."""
+from pathlib import Path
+import math
+
+def validate_audio(tracks, duration):
+    if not isinstance(tracks, list) or len(tracks) > 32:
+        raise ValueError("audio must be a list of at most 32 tracks")
+    for track in tracks:
+        if not isinstance(track, dict) or track.get("kind") not in ("narration", "dialogue", "music"):
+            raise ValueError("invalid audio track kind")
+        path = track.get("path")
+        if not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts:
+            raise ValueError("audio path must be repository-relative")
+        for key, default, low, high in (("start",0,0,duration),("volume",1,0,2),("offset",0,0,600)):
+            v = track.get(key, default)
+            if type(v) not in (int,float) or not math.isfinite(v) or not low <= v <= high:
+                raise ValueError("invalid audio " + key)
+        if track.get("start",0) >= duration:
+            raise ValueError("audio starts outside scene")
+        if "duration" in track:
+            v = track["duration"]
+            if type(v) not in (int,float) or not math.isfinite(v) or not 0 < v <= duration:
+                raise ValueError("invalid audio duration")
+
+def audio_arguments(tracks, root, duration):
+    """Return extra inputs and output options; input zero is raw video."""
+    validate_audio(tracks, duration)
+    if not tracks:
+        return [], ["-an"]
+    inputs, filters, labels = [], [], []
+    root = Path(root).resolve()
+    for i, track in enumerate(tracks, 1):
+        path = (root / track["path"]).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ValueError("audio asset missing or outside repository")
+        inputs += ["-i", str(path)]
+        start = track.get("start", 0)
+        length = min(track.get("duration", duration), duration-start)
+        offset = track.get("offset", 0)
+        label = f"a{i}"
+        filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={offset}:duration={length},asetpts=PTS-STARTPTS,volume={track.get('volume',1)},adelay={round(start*48000)}S:all=1,apad,atrim=duration={duration}[{label}]")
+        labels.append(f"[{label}]")
+    filters.append("".join(labels)+f"amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95:latency=1,atrim=duration={duration}[mix]")
+    return inputs, ["-filter_complex",";".join(filters),"-map","0:v:0","-map","[mix]","-c:a","aac","-b:a","192k"]
