@@ -1,10 +1,12 @@
-import argparse, json, math, shutil, subprocess
+import argparse, json, shutil, subprocess
+from scene_validation import validate_scene
 from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 
 def render(config, output):
+    validate_scene(config)
     if not shutil.which('ffmpeg'):
         raise SystemExit('Install FFmpeg first: brew install ffmpeg')
     w,h,fps = config.get('width',1280),config.get('height',720),config.get('fps',24)
