@@ -53,4 +53,4 @@ class ImageTests(unittest.TestCase):
             p=StableDiffusion(d,"checkpoint",enabled=True,transport=lambda *a:{"images":["bad"]})
             with self.assertRaises(ProviderError):
                 p.generate({"prompt":"tree"},timeout=1,key="a")
-            self.assertEqual(list(Path(d).iterdir()),[])
+            self.assertEqual(list(Path(d).glob("*.png")),[])

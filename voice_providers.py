@@ -9,6 +9,7 @@ import tempfile
 import urllib.request
 import urllib.error
 import wave
+from asset_lock import asset_lock
 from providers import Response, ProviderError, money
 
 def fetch_audio(url, headers, body, timeout):
@@ -60,13 +61,19 @@ class VoiceProvider:
             pass
         if not self.enabled:
             raise ProviderError("voice generation disabled")
-        self.cache.mkdir(parents=True,exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.cache) as d:
-            temp=Path(d)/"voice.wav"
-            self.synthesize(text,self.voices[voice],temp,timeout)
-            duration=validate_wav(temp)
-            os.replace(temp,path)
-        return Response({"path":str(path),"duration":duration,"voice":voice,"cached":False},self.cost)
+        with asset_lock(path,timeout) as timeout:
+            try:
+                duration=validate_wav(path)
+                return Response({"path":str(path),"duration":duration,"voice":voice,"cached":True},0)
+            except ProviderError:
+                pass
+            self.cache.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=self.cache) as d:
+                temp=Path(d)/"voice.wav"
+                self.synthesize(text,self.voices[voice],temp,timeout)
+                duration=validate_wav(temp)
+                os.replace(temp,path)
+            return Response({"path":str(path),"duration":duration,"voice":voice,"cached":False},self.cost)
 
 class ElevenLabs(VoiceProvider):
     def __init__(self,cache,voices,model,max_cost_micros,*,enabled=False,transport=fetch_audio):

@@ -4,6 +4,8 @@ from threading import Lock
 from time import monotonic
 from typing import Protocol
 import math
+import sqlite3
+from pathlib import Path
 import hashlib
 import json
 
@@ -47,7 +49,37 @@ class Budget:
 
     def refund(self, amount):
         with self._lock:
+            if money(amount) > self._used:
+                raise ValueError("refund exceeds reservations")
             self._used -= amount
+
+class DurableBudget:
+    """Shared conservative reservation ledger; use a separate DB from orchestration."""
+    def __init__(self, database, limit_micros):
+        self.database = str(Path(database).resolve())
+        self.limit = money(limit_micros)
+        with sqlite3.connect(self.database) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY CHECK(id=1), ceiling INTEGER, used INTEGER)")
+            db.execute("INSERT OR IGNORE INTO budget VALUES (1,?,0)", (self.limit,))
+            if db.execute("SELECT ceiling FROM budget").fetchone()[0] != self.limit:
+                raise ValueError("budget ceiling differs from persisted ceiling")
+
+    @property
+    def used(self):
+        with sqlite3.connect(self.database) as db:
+            return db.execute("SELECT used FROM budget").fetchone()[0]
+
+    def reserve(self, amount):
+        amount = money(amount)
+        with sqlite3.connect(self.database) as db:
+            if db.execute("UPDATE budget SET used=used+? WHERE id=1 AND used<=ceiling-?",(amount,amount)).rowcount != 1:
+                raise BudgetExceeded("budget exhausted")
+
+    def refund(self, amount):
+        amount = money(amount)
+        with sqlite3.connect(self.database) as db:
+            if db.execute("UPDATE budget SET used=used-? WHERE id=1 AND used>=?",(amount,amount)).rowcount != 1:
+                raise ValueError("refund exceeds reservations")
 
 class MockProvider:
     def quote(self, request):
@@ -81,7 +113,11 @@ class Router:
                 break
             provider = self.providers[name]
             started = monotonic()
-            quote = money(provider.quote(request))
+            try:
+                quote = money(provider.quote(request))
+            except ProviderError:
+                self.events.append({"provider":name,"status":"quote_failed","reserved":0})
+                continue
             try:
                 self.budget.reserve(quote)
             except BudgetExceeded:

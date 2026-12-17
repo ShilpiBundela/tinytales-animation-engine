@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 from PIL import Image
+from asset_lock import asset_lock
 from providers import Response, ProviderError, money
 from provider_adapters import post_json
 
@@ -66,22 +67,25 @@ class ImageProvider:
             return Response({"path":str(path),"cached":True,"provider":type(self).__name__},0)
         if not self.enabled:
             raise ProviderError("image generation disabled")
-        raw=png_bytes(self.fetch(spec,timeout))
-        self.cache.mkdir(parents=True,exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.cache,delete=False) as f:
-            temp=Path(f.name)
+        with asset_lock(path,timeout) as timeout:
+            if self.cached(path):
+                return Response({"path":str(path),"cached":True,"provider":type(self).__name__},0)
+            raw=png_bytes(self.fetch(spec,timeout))
+            self.cache.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.cache,delete=False) as f:
+                temp=Path(f.name)
+                try:
+                    f.write(raw)
+                    f.flush()
+                    os.fsync(f.fileno())
+                except BaseException:
+                    temp.unlink(missing_ok=True)
+                    raise
             try:
-                f.write(raw)
-                f.flush()
-                os.fsync(f.fileno())
-            except BaseException:
+                os.replace(temp,path)
+            finally:
                 temp.unlink(missing_ok=True)
-                raise
-        try:
-            os.replace(temp,path)
-        finally:
-            temp.unlink(missing_ok=True)
-        return Response({"path":str(path),"cached":False,"provider":type(self).__name__},self.cost)
+            return Response({"path":str(path),"cached":False,"provider":type(self).__name__},self.cost)
 
 class OpenAIImages(ImageProvider):
     def __init__(self,cache,model,max_cost_micros,**kwargs):

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from asset_lock import asset_lock
 from providers import Response, ProviderError
 from voice_providers import validate_wav
 
@@ -65,15 +66,21 @@ class MusicGen:
             pass
         if not self.enabled or not Path(self.model).is_dir():
             raise ProviderError("local MusicGen disabled or model missing")
-        self.cache.mkdir(parents=True,exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.cache) as d:
-            temp=Path(d)/"music.wav"
-            env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
+        with asset_lock(path,timeout) as timeout:
             try:
-                self.runner([sys.executable,str(Path(__file__).with_name("musicgen_worker.py")),self.model,str(temp),str(seconds),str(seed)],
-                            input=prompt.encode(),env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=timeout)
-            except (OSError,subprocess.SubprocessError):
-                raise ProviderError("local MusicGen failed") from None
-            duration=validate_wav(temp)
-            os.replace(temp,path)
-        return Response({"path":str(path),"duration":duration,"cached":False,"commercial_use":False,"license":self.license_id})
+                duration=validate_wav(path)
+                return Response({"path":str(path),"duration":duration,"cached":True,"commercial_use":False,"license":self.license_id})
+            except ProviderError:
+                pass
+            self.cache.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=self.cache) as d:
+                temp=Path(d)/"music.wav"
+                env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
+                try:
+                    self.runner([sys.executable,str(Path(__file__).with_name("musicgen_worker.py")),self.model,str(temp),str(seconds),str(seed)],
+                                input=prompt.encode(),env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=timeout)
+                except (OSError,subprocess.SubprocessError):
+                    raise ProviderError("local MusicGen failed") from None
+                duration=validate_wav(temp)
+                os.replace(temp,path)
+            return Response({"path":str(path),"duration":duration,"cached":False,"commercial_use":False,"license":self.license_id})

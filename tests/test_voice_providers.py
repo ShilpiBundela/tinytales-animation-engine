@@ -49,4 +49,4 @@ class VoiceTests(unittest.TestCase):
             p=ElevenLabs(d,{"mimi":"voice1"},"model",100,enabled=True,transport=lambda *a:b"x")
             with self.assertRaises(ProviderError):
                 p.generate({"text":"Hello","voice":"mimi"},timeout=1,key="a")
-            self.assertEqual(list(Path(d).iterdir()),[])
+            self.assertEqual(list(Path(d).glob("*.wav")),[])
