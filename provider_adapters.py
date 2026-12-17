@@ -10,7 +10,10 @@ def post_json(url, headers, body, timeout):
                                  headers={"Content-Type":"application/json", **headers}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
-            return json.loads(res.read(4_000_001))
+            raw = res.read(24_000_001)
+            if len(raw) > 24_000_000:
+                raise ValueError("response too large")
+            return json.loads(raw)
     except (urllib.error.URLError, ValueError, OSError):
         raise ProviderError("provider transport failed") from None
 
