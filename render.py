@@ -1,5 +1,6 @@
 import argparse, json, shutil, subprocess
 from scene_validation import validate_scene
+from motion import pose, blinking
 from pathlib import Path
 from PIL import Image
 
@@ -22,17 +23,27 @@ def render(config, output):
         sprite=Image.open(ROOT/layer['image']).convert('RGBA')
         sh=round(layer['height']*h*2)
         sprite=sprite.resize((round(sprite.width*sh/sprite.height),sh),Image.Resampling.LANCZOS)
-        layers.append((layer,sprite))
+        alternate = None
+        if layer.get("blink_image"):
+            alternate = Image.open(ROOT/layer["blink_image"]).convert("RGBA").resize(sprite.size,Image.Resampling.LANCZOS)
+        layers.append((layer,sprite,alternate))
     output.parent.mkdir(parents=True,exist_ok=True)
     cmd=['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(fps),'-i','-','-an','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',str(output)]
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
         for i in range(frames):
             t=i/(frames-1); ease=t*t*(3-2*t)
             scene=bg.copy()
-            for layer,sprite in layers:
+            for layer,sprite,alternate in layers:
                 x=layer['x']+(layer.get('end_x',layer['x'])-layer['x'])*ease
                 y=layer['y']+(layer.get('end_y',layer['y'])-layer['y'])*ease
-                scene.paste(sprite,(round(x*w*2-sprite.width/2),round(y*h*2-sprite.height)),sprite)
+                motion = layer.get("motion", {})
+                dy, scale, angle = pose(motion, i/fps)
+                current = alternate if alternate is not None and blinking(motion,i/fps) else sprite
+                if scale != 1:
+                    current = current.resize((max(1,round(current.width*scale)),max(1,round(current.height*scale))),Image.Resampling.LANCZOS)
+                if angle:
+                    current = current.rotate(angle,Image.Resampling.BICUBIC,expand=True)
+                scene.paste(current,(round(x*w*2-current.width/2),round((y+dy)*h*2-current.height)),current)
             z=1+(zoom-1)*ease
             cw,ch=w*2/z,h*2/z
             frame=scene.resize((w,h),Image.Resampling.LANCZOS,box=((w*2-cw)/2,(h*2-ch)/2,(w*2+cw)/2,(h*2+ch)/2))
