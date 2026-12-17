@@ -1,0 +1,27 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python generate_demo.py
+      - run: python render.py
+      - name: Verify encoded video
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json','output/opening.mp4']))
+          video = data['streams'][0]
+          assert video['codec_name'] == 'h264'
+          assert (video['width'],video['height']) == (1280,720)
+          assert int(video['nb_frames']) == 192
+          PY
