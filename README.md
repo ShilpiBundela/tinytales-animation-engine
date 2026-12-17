@@ -51,3 +51,6 @@ These roadmap items are planned, not implemented. Current rendering is 2D compos
 
 ## Asset privacy
 Keep proprietary artwork, scripts, generated videos and credentials outside the public repository. Local assets and output directories are ignored by Git.
+
+## V0.6 AI providers
+`providers.Router` accepts named provider adapters, a shared in-memory `Budget` (integer microdollars), and ordered fallback candidates. `MockProvider` produces deterministic metadata without network access or actual generated media. Register `router.action(["mock"])` as an orchestration action. Adapters must supply a conservative maximum quote, honor the supplied remaining timeout and idempotency key, and never exceed the quote. Failed calls retain their reservation because billing may be unknown. Timeouts are cooperative, not hard cancellation; adapters must enforce network deadlines. Budget and telemetry are process-local, not durable across restarts. No commercial provider adapters or paid calls are included.
