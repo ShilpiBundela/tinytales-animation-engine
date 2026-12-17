@@ -2,7 +2,7 @@
 
 A configuration-driven multimedia rendering prototype using Python, Pillow and FFmpeg. The goal is a reusable, cost-aware production pipeline combining deterministic animation with optional AI-assisted workflows.
 
-## Current capabilities (v0.4)
+## Current capabilities (v0.5)
 - Scene validation with bounded dimensions, duration and layer coordinates
 - Generic transparent character movement demo
 - Unit tests and GitHub Actions video smoke test
@@ -31,6 +31,9 @@ Edit scene.json to set background, duration (seconds), width, height, fps and zo
 ## Audio timeline
 Optional `audio` list entries specify `kind` (narration, dialogue or music), repository-relative `path`, `start` in scene seconds, `volume` (linear gain, 0–2), optional source `offset` and optional clip `duration` in seconds. Tracks mix concurrently, are padded or trimmed to the rendered frame duration, and use a peak limiter. Example: `{"kind":"narration","path":"assets/voice.wav","start":0.5,"volume":0.8}`. Supply local prerecorded assets; no speech synthesis, automatic ducking or lip sync yet. Omit audio for silent output.
 
+## Workflow orchestration
+Use `orchestration.Executor(database_path, actions).run(run_id, nodes, payload, revision="1")` with registered callables accepting (payload, dependency_results, idempotency_key). Nodes declare action names, dependencies and maximum attempts. SQLite persists successful outputs and failed attempt counts; reopening the same run skips completed nodes. Change the revision when action semantics change. Actions must implement idempotent external effects using the supplied stable key; exactly-once external effects are not guaranteed. Execution is sequential, with database-wide writer serialization during actions; retries are immediate and exhausted failures are terminal for that run. Store the database in ignored output storage. No distributed workers or parallel scheduling yet.
+
 ## Testing
 Run `python -m unittest discover -s tests -v`. CI also renders the generic demo and verifies its encoded video properties. The sprite translates across the scene; it does not yet have articulated walking motion.
 
@@ -41,7 +44,6 @@ See CONTRIBUTING.md for the CI-gated release workflow.
 
 ## Roadmap
 - Reusable character poses and animation primitives
-- Workflow orchestration, checkpointing and retries
 - Optional AI provider adapters, cost tracking and quality evaluation
 - Human approval checkpoints and visual scene editor
 
