@@ -20,6 +20,11 @@ def main():
     pen.ellipse((52, 48, 62, 58), fill="#333333")
     pen.ellipse((98, 48, 108, 58), fill="#333333")
     sprite.save(path.parent / "sprite.png")
+    pen.rectangle((50, 46, 64, 60), fill="#e4ad76")
+    pen.rectangle((96, 46, 110, 60), fill="#e4ad76")
+    pen.line((52, 53, 62, 53), fill="#333333", width=2)
+    pen.line((98, 53, 108, 53), fill="#333333", width=2)
+    sprite.save(path.parent / "sprite_blink.png")
     print(path)
 
 if __name__ == "__main__":
