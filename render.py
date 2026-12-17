@@ -1,0 +1,44 @@
+import argparse, json, math, shutil, subprocess
+from pathlib import Path
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent
+
+def render(config, output):
+    if not shutil.which('ffmpeg'):
+        raise SystemExit('Install FFmpeg first: brew install ffmpeg')
+    w,h,fps = config.get('width',1280),config.get('height',720),config.get('fps',24)
+    frames = round(config['duration']*fps)
+    zoom = config.get('zoom',1.06)
+    if frames < 2 or zoom < 1: raise ValueError('Invalid duration or zoom')
+    bg = Image.open(ROOT/config['background']).convert('RGB')
+    # Preserve aspect ratio; center crop only as needed.
+    from PIL import ImageOps
+    bg = ImageOps.fit(bg,(w*2,h*2),method=Image.Resampling.LANCZOS)
+    layers=[]
+    for layer in config.get('layers',[]):
+        sprite=Image.open(ROOT/layer['image']).convert('RGBA')
+        sh=round(layer['height']*h*2)
+        sprite=sprite.resize((round(sprite.width*sh/sprite.height),sh),Image.Resampling.LANCZOS)
+        layers.append((layer,sprite))
+    output.parent.mkdir(parents=True,exist_ok=True)
+    cmd=['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(fps),'-i','-','-an','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',str(output)]
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE) as p:
+        for i in range(frames):
+            t=i/(frames-1); ease=t*t*(3-2*t)
+            scene=bg.copy()
+            for layer,sprite in layers:
+                x=layer['x']+(layer.get('end_x',layer['x'])-layer['x'])*ease
+                y=layer['y']+(layer.get('end_y',layer['y'])-layer['y'])*ease
+                scene.paste(sprite,(round(x*w*2-sprite.width/2),round(y*h*2-sprite.height)),sprite)
+            z=1+(zoom-1)*ease
+            cw,ch=w*2/z,h*2/z
+            frame=scene.resize((w,h),Image.Resampling.LANCZOS,box=((w*2-cw)/2,(h*2-ch)/2,(w*2+cw)/2,(h*2+ch)/2))
+            p.stdin.write(frame.tobytes())
+        p.stdin.close()
+        if p.wait(): raise RuntimeError('FFmpeg failed')
+    print(output)
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(); parser.add_argument('--scene',default='scene.json'); parser.add_argument('--output',default='output/opening.mp4'); args=parser.parse_args()
+    render(json.loads((ROOT/args.scene).read_text()),ROOT/args.output)
