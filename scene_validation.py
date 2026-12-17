@@ -29,3 +29,12 @@ def validate_scene(config):
             number(layer.get(key),key,0,1)
             number(layer.get("end_"+key,layer[key]),"end_"+key,0,1)
         number(layer.get("height"),"height",0.01,1)
+        motion = layer.get("motion", {})
+        if not isinstance(motion, dict):
+            raise ValueError("motion must be an object")
+        for key, default, low, high in (("period",2,0.1,60),("bounce",0,0,0.5),("breathing",0,0,0.25),("rotation",0,0,180),("blink_interval",4,0.2,60),("blink_duration",0.15,0.01,1)):
+            number(motion.get(key,default),key,low,high)
+        if motion.get("blink_duration",0.15) >= motion.get("blink_interval",4):
+            raise ValueError("blink duration must be shorter than interval")
+        if "blink_image" in layer and (not isinstance(layer["blink_image"],str) or not layer["blink_image"]):
+            raise ValueError("blink_image must be a nonempty path")
