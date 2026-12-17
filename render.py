@@ -15,6 +15,15 @@ def render(config, output):
     frames = round(config['duration']*fps)
     zoom = config.get('zoom',1.06)
     if frames < 2 or zoom < 1: raise ValueError('Invalid duration or zoom')
+    if "video" in config:
+        clip=(ROOT/config["video"]).resolve()
+        if not clip.is_relative_to(ROOT) or not clip.is_file() or clip==output.resolve():
+            raise ValueError("video must be a local repository clip distinct from output")
+        output.parent.mkdir(parents=True,exist_ok=True)
+        inputs,options=audio_arguments(config.get("audio",[]),ROOT,frames/fps)
+        vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps},tpad=stop_mode=clone:stop_duration={frames/fps}"
+        subprocess.run(["ffmpeg","-nostdin","-y","-v","error","-protocol_whitelist","file","-i",str(clip)]+inputs+options+["-map","0:v:0","-vf",vf,"-t",str(frames/fps),"-c:v","libx264","-pix_fmt","yuv420p",str(output)],check=True,timeout=900)
+        return
     bg = Image.open(ROOT/config['background']).convert('RGB')
     # Preserve aspect ratio; center crop only as needed.
     from PIL import ImageOps

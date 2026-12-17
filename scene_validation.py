@@ -9,7 +9,10 @@ def number(value, name, low, high):
 def validate_scene(config):
     if not isinstance(config, dict):
         raise ValueError("Scene must be an object")
-    if not isinstance(config.get("background"), str) or not config["background"]:
+    if "video" in config:
+        if not isinstance(config["video"],str) or not config["video"] or config.get("layers") or "background" in config:
+            raise ValueError("video scene requires a local clip and no background or layers")
+    elif not isinstance(config.get("background"), str) or not config["background"]:
         raise ValueError("background must be a nonempty path")
     for key, default, low, high in (("width",1280,2,3840),("height",720,2,2160),("fps",24,1,60)):
         value = config.get(key, default)

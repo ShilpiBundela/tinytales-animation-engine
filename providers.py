@@ -5,6 +5,7 @@ from time import monotonic
 from typing import Protocol
 import math
 import sqlite3
+import uuid
 from pathlib import Path
 import hashlib
 import json
@@ -61,6 +62,7 @@ class DurableBudget:
         with sqlite3.connect(self.database) as db:
             db.execute("CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY CHECK(id=1), ceiling INTEGER, used INTEGER)")
             db.execute("INSERT OR IGNORE INTO budget VALUES (1,?,0)", (self.limit,))
+            db.execute("CREATE TABLE IF NOT EXISTS charges (id TEXT PRIMARY KEY, provider TEXT, reserved INTEGER, held INTEGER, state TEXT, evidence TEXT UNIQUE)")
             if db.execute("SELECT ceiling FROM budget").fetchone()[0] != self.limit:
                 raise ValueError("budget ceiling differs from persisted ceiling")
 
@@ -80,6 +82,47 @@ class DurableBudget:
         with sqlite3.connect(self.database) as db:
             if db.execute("UPDATE budget SET used=used-? WHERE id=1 AND used>=?",(amount,amount)).rowcount != 1:
                 raise ValueError("refund exceeds reservations")
+
+    def begin_charge(self, provider, amount):
+        amount=money(amount)
+        charge=uuid.uuid4().hex
+        with sqlite3.connect(self.database) as db:
+            if db.execute("UPDATE budget SET used=used+? WHERE id=1 AND used<=ceiling-?",(amount,amount)).rowcount!=1:
+                raise BudgetExceeded("budget exhausted")
+            db.execute("INSERT INTO charges VALUES (?,?,?,?,?,NULL)",(charge,provider,amount,amount,"pending"))
+        return charge
+
+    def complete_charge(self, charge, amount):
+        amount=money(amount)
+        with sqlite3.connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT held,state FROM charges WHERE id=?",(charge,)).fetchone()
+            if not row or row[1]!="pending" or amount>row[0]:
+                raise ValueError("invalid charge completion")
+            db.execute("UPDATE budget SET used=used+? WHERE id=1",(amount-row[0],))
+            db.execute("UPDATE charges SET held=?,state='reported' WHERE id=?",(amount,charge))
+
+    def reconcile(self, charge, actual, evidence):
+        """Operator-verified final charge; evidence must uniquely identify a billing record."""
+        actual=money(actual)
+        if not isinstance(evidence,str) or not evidence.strip():
+            raise ValueError("billing evidence required")
+        with sqlite3.connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT held,state,evidence FROM charges WHERE id=?",(charge,)).fetchone()
+            if not row:
+                raise ValueError("unknown charge")
+            if row[1]=="reconciled":
+                if row[0]==actual and row[2]==evidence:
+                    return
+                raise ValueError("charge already reconciled")
+            db.execute("UPDATE charges SET held=?,state='reconciled',evidence=? WHERE id=?",(actual,evidence,charge))
+            db.execute("UPDATE budget SET used=used+? WHERE id=1",(actual-row[0],))
+
+    def charges(self):
+        with sqlite3.connect(self.database) as db:
+            db.row_factory=sqlite3.Row
+            return [dict(row) for row in db.execute("SELECT * FROM charges ORDER BY rowid")]
 
 class MockProvider:
     def quote(self, request):
@@ -119,21 +162,29 @@ class Router:
                 self.events.append({"provider":name,"status":"quote_failed","reserved":0})
                 continue
             try:
-                self.budget.reserve(quote)
+                charge = self.budget.begin_charge(name,quote) if isinstance(self.budget,DurableBudget) else None
+                if charge is None:
+                    self.budget.reserve(quote)
             except BudgetExceeded:
                 self.events.append({"provider":name,"status":"budget","reserved":0})
                 continue
             try:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
-                    self.budget.refund(quote)
+                    if charge:
+                        self.budget.complete_charge(charge,0)
+                    else:
+                        self.budget.refund(quote)
                     break
                 result = provider.generate(request, timeout=remaining, key=key+":"+name)
                 actual = money(result.cost_micros)
                 if actual > quote:
                     raise ValueError("provider violated maximum cost contract")
                 json.dumps(result.output, allow_nan=False)
-                self.budget.refund(quote-actual)
+                if charge:
+                    self.budget.complete_charge(charge,actual)
+                else:
+                    self.budget.refund(quote-actual)
                 if monotonic() > deadline:
                     self.events.append({"provider":name,"status":"timeout","reserved":actual})
                     break
