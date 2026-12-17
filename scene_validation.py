@@ -1,5 +1,6 @@
 """Validate scene configuration before allocating rendering resources."""
 import math
+from audio import validate_audio
 
 def number(value, name, low, high):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
@@ -19,6 +20,7 @@ def validate_scene(config):
     if round(config["duration"]*config.get("fps",24)) < 2:
         raise ValueError("At least two frames required")
     number(config.get("zoom",1.06),"zoom",1,4)
+    validate_audio(config.get('audio', []), round(config['duration']*config.get('fps',24))/config.get('fps',24))
     layers = config.get("layers",[])
     if not isinstance(layers,list):
         raise ValueError("layers must be a list")
