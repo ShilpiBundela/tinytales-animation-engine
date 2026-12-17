@@ -5,17 +5,10 @@ import urllib.request
 import urllib.error
 from providers import Response, ProviderError, money
 
+from network_transport import json_request
+
 def post_json(url, headers, body, timeout):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers={"Content-Type":"application/json", **headers}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            raw = res.read(24_000_001)
-            if len(raw) > 24_000_000:
-                raise ValueError("response too large")
-            return json.loads(raw)
-    except (urllib.error.URLError, ValueError, OSError):
-        raise ProviderError("provider transport failed") from None
+    return json_request("POST",url,headers,body,timeout)
 
 class TextProvider:
     def __init__(self, model, max_cost_micros, *, enabled=False, transport=post_json, max_tokens=1024):

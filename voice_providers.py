@@ -12,16 +12,10 @@ import wave
 from asset_lock import asset_lock
 from providers import Response, ProviderError, money
 
+from network_transport import bounded_request
+
 def fetch_audio(url, headers, body, timeout):
-    req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={"Content-Type":"application/json",**headers},method="POST")
-    try:
-        with urllib.request.urlopen(req,timeout=timeout) as response:
-            raw=response.read(24_000_001)
-        if len(raw)>24_000_000:
-            raise ValueError()
-        return raw
-    except (OSError,ValueError,urllib.error.URLError):
-        raise ProviderError("voice transport failed") from None
+    return bounded_request("POST",url,{"Content-Type":"application/json",**headers},body,timeout)
 
 def validate_wav(path):
     try:

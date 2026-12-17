@@ -9,20 +9,14 @@ from urllib.parse import urlsplit
 from time import monotonic,sleep
 from providers import Response,ProviderError,money
 
+from network_transport import json_request,NetworkDeadline
+
 def request_json(method,url,headers,body,timeout):
-    req=urllib.request.Request(url,headers=headers,data=None if body is None else json.dumps(body).encode(),method=method)
-    try:
-        with urllib.request.urlopen(req,timeout=timeout) as res:
-            raw=res.read(1_000_001)
-        if len(raw)>1_000_000:
-            raise ValueError()
-        return json.loads(raw)
-    except (OSError,ValueError):
-        raise ProviderError("video API request failed") from None
+    return json_request(method,url,headers,body,timeout,1_000_000)
 
 class RunwayVideo:
     base="https://api.dev.runwayml.com/v1"
-    def __init__(self,database,model,max_cost_micros,*,enabled=False,transport=request_json,poll_interval=5):
+    def __init__(self,database,model,max_cost_micros,*,enabled=False,transport=request_json,poll_interval=5,cancel_on_timeout=False):
         self.database=str(database)
         self.model=model
         self.cost=money(max_cost_micros)
@@ -31,6 +25,7 @@ class RunwayVideo:
         self.enabled=enabled
         self.transport=transport
         self.poll_interval=poll_interval
+        self.cancel_on_timeout=cancel_on_timeout
 
     def quote(self,request):
         return self.cost
@@ -56,7 +51,7 @@ class RunwayVideo:
         def call(method,path,payload=None):
             remaining=deadline-monotonic()
             if remaining<=0:
-                raise ProviderError("video polling deadline exceeded")
+                raise NetworkDeadline("video polling deadline exceeded")
             return self.transport(method,self.base+path,headers,payload,remaining)
         # Persist submission intent before the paid request. Ambiguous submissions
         # require manual reconciliation rather than automatic duplicate billing.
@@ -77,17 +72,25 @@ class RunwayVideo:
             if row[0]!=digest or not row[1]:
                 raise ProviderError("video key conflict or unresolved submission")
             task=row[1]
-        while True:
-            result=call("GET","/tasks/"+task)
-            status=result.get("status")
-            if status=="SUCCEEDED":
-                urls=result.get("output")
-                if not isinstance(urls,list) or not urls or not isinstance(urls[0],str) or urlsplit(urls[0]).scheme!="https" or not urlsplit(urls[0]).hostname:
-                    raise ProviderError("invalid video output")
-                return Response({"video_url":urls[0],"task_id":task,"provider":self.model,"seconds":body["duration"]},self.cost)
-            if status not in ("PENDING","RUNNING","THROTTLED"):
-                raise ProviderError("video task failed or unexpected status")
-            sleep(min(self.poll_interval,max(0,deadline-monotonic())))
+        try:
+            while True:
+                result=call("GET","/tasks/"+task)
+                status=result.get("status")
+                if status=="SUCCEEDED":
+                    urls=result.get("output")
+                    if not isinstance(urls,list) or not urls or not isinstance(urls[0],str) or urlsplit(urls[0]).scheme!="https" or not urlsplit(urls[0]).hostname:
+                        raise ProviderError("invalid video output")
+                    return Response({"video_url":urls[0],"task_id":task,"provider":self.model,"seconds":body["duration"]},self.cost)
+                if status not in ("PENDING","RUNNING","THROTTLED"):
+                    raise ProviderError("video task failed or unexpected status")
+                sleep(min(self.poll_interval,max(0,deadline-monotonic())))
+        except NetworkDeadline:
+            if self.cancel_on_timeout:
+                try:
+                    self.transport("DELETE",self.base+"/tasks/"+task,headers,None,2)
+                except (ProviderError,OSError,TimeoutError):
+                    pass
+            raise
 
 class KlingVideo(RunwayVideo):
     """Kling model served through Runway Dev, not direct Kling credentials."""
