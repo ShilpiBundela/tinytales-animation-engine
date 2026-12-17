@@ -11,7 +11,16 @@
       "x": 0.2,
       "y": 0.85,
       "height": 0.23,
-      "end_x": 0.75
+      "end_x": 0.75,
+      "blink_image": "assets/sprite_blink.png",
+      "motion": {
+        "period": 2,
+        "bounce": 0.025,
+        "breathing": 0.02,
+        "rotation": 4,
+        "blink_interval": 3,
+        "blink_duration": 0.2
+      }
     }
   ]
 }
